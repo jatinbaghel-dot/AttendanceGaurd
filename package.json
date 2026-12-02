@@ -1,0 +1,38 @@
+{
+  "name": "qr-face-location-attendance",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:https": "VITE_ENABLE_HTTPS=true vite --host",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "supabase:deploy": "npx supabase functions deploy signup-student student-login signup-teacher review-registration rotate-token mark-attendance --no-verify-jwt",
+    "supabase:db-push": "npx supabase db push"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "@vladmandic/face-api": "^1.7.15",
+    "jsqr": "^1.4.0",
+    "lucide-react": "^0.475.0",
+    "qrcode.react": "^4.2.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.29.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-basic-ssl": "^1.2.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.5.1",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  }
+}

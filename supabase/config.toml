@@ -1,0 +1,43 @@
+project_id = "qr-face-location-attendance"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["https://localhost:5173"]
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+otp_length = 6
+otp_expiry = 600
+
+# Public endpoints (called before user has a JWT, protected by validation & rate limiting)
+[functions.signup-student]
+verify_jwt = false
+
+[functions.student-login]
+verify_jwt = false
+
+[functions.signup-teacher]
+verify_jwt = false
+
+[functions.resolve-roll-email]
+verify_jwt = false
+
+# Authenticated endpoints (JWT verified inside the Edge Function)
+[functions.rotate-token]
+verify_jwt = false
+
+[functions.mark-attendance]
+verify_jwt = false
+
+[functions.review-registration]
+verify_jwt = false
