@@ -5,7 +5,6 @@ import {
   getClientIp,
   writeAuditLog,
 } from '../_shared/supabase.ts';
-import { haversineDistanceMeters } from '../_shared/geo.ts';
 import {
   findBestFaceMatch,
   isValidEmbeddingVector,
@@ -51,7 +50,6 @@ Deno.serve(async (req: Request) => {
   const ip = getClientIp(req);
 
   const faceThreshold = parseNumericEnv('FACE_MATCH_THRESHOLD', 0.55);
-  const maxGpsAccuracyM = parseNumericEnv('MAX_GPS_ACCURACY_M', 100);
   const rateLimitMax = parseNumericEnv('ATTENDANCE_RATE_LIMIT_MAX', 8);
   const rateLimitWindowMin = parseNumericEnv('ATTENDANCE_RATE_LIMIT_WINDOW_MIN', 5);
 
@@ -103,9 +101,6 @@ Deno.serve(async (req: Request) => {
     const body = (await req.json()) as MarkAttendancePayload;
     const roomId = (body.roomId ?? '').trim();
     const providedToken = (body.token ?? '').trim().toUpperCase();
-    const lat = body.lat;
-    const lng = body.lng;
-    const accuracy = body.accuracy;
 
     if (!roomId || !providedToken) {
       return jsonResponse(
@@ -119,22 +114,6 @@ Deno.serve(async (req: Request) => {
         { error: 'Liveness challenge must be completed before submitting.' },
         400,
       );
-    }
-
-    if (
-      typeof lat !== 'number' ||
-      typeof lng !== 'number' ||
-      typeof accuracy !== 'number' ||
-      !Number.isFinite(lat) ||
-      !Number.isFinite(lng) ||
-      !Number.isFinite(accuracy) ||
-      lat < -90 ||
-      lat > 90 ||
-      lng < -180 ||
-      lng > 180 ||
-      accuracy < 0
-    ) {
-      return jsonResponse({ error: 'Valid GPS coordinates and accuracy are required.' }, 400);
     }
 
     if (!isValidEmbeddingVector(body.embedding)) {
@@ -274,49 +253,14 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // 9. Verify GPS accuracy and Haversine geofence distance
-    if (accuracy > maxGpsAccuracyM) {
-      await writeAuditLog(admin, {
-        user_id: user.id,
-        session_id: session.id,
-        room_id: room.id,
-        action: 'mark_attendance',
-        outcome: 'failed',
-        reason: 'gps_accuracy_too_low',
-        metadata: { accuracy_m: accuracy, max_allowed_m: maxGpsAccuracyM },
-        ip_address: ip,
-      });
-      return jsonResponse(
-        {
-          error: `GPS accuracy is too poor (±${Math.round(accuracy)}m; max allowed ±${maxGpsAccuracyM}m). Enable high-accuracy location and retry.`,
-        },
-        400,
-      );
-    }
-
-    const distanceM = haversineDistanceMeters(lat, lng, room.lat, room.lng);
-    if (distanceM > room.radius_m) {
-      await writeAuditLog(admin, {
-        user_id: user.id,
-        session_id: session.id,
-        room_id: room.id,
-        action: 'mark_attendance',
-        outcome: 'failed',
-        reason: 'outside_geofence',
-        metadata: {
-          distance_m: Math.round(distanceM * 100) / 100,
-          radius_m: room.radius_m,
-          accuracy_m: accuracy,
-        },
-        ip_address: ip,
-      });
-      return jsonResponse(
-        {
-          error: `Outside classroom geofence: you are ${Math.round(distanceM)}m away from ${room.name} (allowed radius: ${room.radius_m}m).`,
-        },
-        403,
-      );
-    }
+    // 9. GPS geofence checking is currently disabled (live rotating token + QR + face liveness only).
+    const lat = typeof body.lat === 'number' && Number.isFinite(body.lat) ? body.lat : room.lat;
+    const lng = typeof body.lng === 'number' && Number.isFinite(body.lng) ? body.lng : room.lng;
+    const accuracy =
+      typeof body.accuracy === 'number' && Number.isFinite(body.accuracy)
+        ? body.accuracy
+        : null;
+    const distanceM = 0;
 
     // 10. Load stored face embeddings and verify Euclidean distance <= threshold
     const { data: templateRow, error: tplErr } = await admin
@@ -402,8 +346,7 @@ Deno.serve(async (req: Request) => {
       action: 'mark_attendance',
       outcome: 'success',
       metadata: {
-        distance_m: Math.round(distanceM * 100) / 100,
-        accuracy_m: accuracy,
+        gps_skipped: true,
         face_score: Number(match.bestDistance.toFixed(4)),
       },
       ip_address: ip,

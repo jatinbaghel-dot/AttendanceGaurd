@@ -7,14 +7,12 @@ import {
   Hash,
   KeyRound,
   Loader2,
-  MapPin,
   QrCode,
   RefreshCw,
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { callEdgeFunction, supabase } from '../lib/supabase';
-import { haversineDistanceMeters, requestBrowserGps, type GpsReading } from '../lib/geo';
 import { analyzeVideoFrame, loadFaceModels, type AnalyzedFaceFrame } from '../lib/faceApi';
 import {
   createLivenessTracker,
@@ -67,8 +65,6 @@ export function ClassCheckinPage() {
     (searchParams.get('token') ?? '').trim().toUpperCase(),
   );
   const [scannerOpen, setScannerOpen] = useState(false);
-  const [gps, setGps] = useState<GpsReading | null>(null);
-  const [gpsLoading, setGpsLoading] = useState(false);
 
   const [stage, setStage] = useState<CheckinStage>('ready');
   const [cameraActive, setCameraActive] = useState(false);
@@ -186,17 +182,6 @@ export function ClassCheckinPage() {
     }
   }
 
-  async function acquireGps(): Promise<GpsReading> {
-    setGpsLoading(true);
-    try {
-      const reading = await requestBrowserGps();
-      setGps(reading);
-      return reading;
-    } finally {
-      setGpsLoading(false);
-    }
-  }
-
   async function startCheckinVerification() {
     if (!tokenInput.trim()) {
       setError('Please enter or scan the live session token from your teacher’s screen.');
@@ -205,10 +190,6 @@ export function ClassCheckinPage() {
     setError(null);
 
     try {
-      // Request GPS + Camera + face-api models
-      const gpsReading = await acquireGps();
-      setGps(gpsReading);
-
       await loadFaceModels();
       setModelsReady(true);
 
@@ -242,7 +223,7 @@ export function ClassCheckinPage() {
 
   const submitAttendance = useCallback(
     async (embedding: number[]) => {
-      if (!roomId || !gps) return;
+      if (!roomId) return;
       setStage('submitting');
       stopCamera();
 
@@ -250,9 +231,6 @@ export function ClassCheckinPage() {
         const res = await callEdgeFunction<MarkAttendanceResponse>('mark-attendance', {
           roomId,
           token: tokenInput.trim().toUpperCase(),
-          lat: gps.lat,
-          lng: gps.lng,
-          accuracy: gps.accuracy,
           embedding,
           livenessCompleted: true,
         });
@@ -263,7 +241,7 @@ export function ClassCheckinPage() {
         setStage('ready');
       }
     },
-    [roomId, gps, tokenInput],
+    [roomId, tokenInput],
   );
 
   // Run liveness + fresh front-facing embedding capture loop
@@ -481,10 +459,6 @@ export function ClassCheckinPage() {
     );
   }
 
-  const approxDistance = gps
-    ? Math.round(haversineDistanceMeters(gps.lat, gps.lng, room.lat, room.lng))
-    : null;
-
   return (
     <div className="mx-auto max-w-xl space-y-5">
       {/* Room & session header */}
@@ -498,7 +472,7 @@ export function ClassCheckinPage() {
               {openSession ? openSession.subject : 'No Active Session'}
             </h1>
             <p className="mt-1 text-xs text-slate-500">
-              Geofence radius: {room.radius_m}m
+              Live QR Token &amp; Face Verification
               {openSession
                 ? ` · Session started ${new Date(openSession.started_at).toLocaleTimeString()}`
                 : ''}
@@ -551,8 +525,10 @@ export function ClassCheckinPage() {
           </p>
           <div className="mx-auto grid max-w-xs grid-cols-2 gap-2 rounded-xl bg-white/80 p-3 text-xs text-slate-700">
             <div>
-              <span className="block text-slate-500">Distance</span>
-              <span className="font-semibold">{Math.round(result.attendance.distance_m)} m</span>
+              <span className="block text-slate-500">Status</span>
+              <span className="font-semibold uppercase text-emerald-700">
+                {result.attendance.status}
+              </span>
             </div>
             <div>
               <span className="block text-slate-500">Face Score</span>
@@ -596,29 +572,6 @@ export function ClassCheckinPage() {
                 <span>Scan QR</span>
               </button>
             </div>
-          </div>
-
-          {/* GPS Status */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
-            <div className="flex items-center gap-2 text-slate-700">
-              <MapPin className="h-4 w-4 text-purple-600" />
-              {gps ? (
-                <span>
-                  GPS locked (±{Math.round(gps.accuracy)}m accuracy
-                  {approxDistance !== null ? ` · ~${approxDistance}m from room` : ''})
-                </span>
-              ) : (
-                <span>GPS location will be checked when you start verification</span>
-              )}
-            </div>
-            <button
-              type="button"
-              disabled={gpsLoading}
-              onClick={() => void acquireGps().catch((e) => setError(e.message))}
-              className="font-semibold text-purple-600 hover:text-purple-700 disabled:opacity-50"
-            >
-              {gpsLoading ? 'Locating...' : gps ? 'Refresh GPS' : 'Test GPS'}
-            </button>
           </div>
 
           {stage === 'ready' && (

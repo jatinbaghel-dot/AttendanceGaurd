@@ -3,8 +3,37 @@ import jsQR from 'jsqr';
 import { Loader2, X, Camera } from 'lucide-react';
 
 interface QrTokenScannerModalProps {
-  onDetected: (token: string) => void;
+  onDetected: (token: string, fullUrl?: string) => void;
   onClose: () => void;
+  acceptRoomUrl?: boolean;
+}
+
+/**
+ * Extracts roomId and/or token from a scanned QR URL like
+ * https://example.com/class/<roomId>?token=ABCDEFGH.
+ */
+export function extractCheckinTargetFromQr(
+  raw: string,
+): { roomId?: string; token?: string } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  try {
+    const url = new URL(trimmed);
+    const match = url.pathname.match(/\/class\/([^/]+)/);
+    const roomId = match?.[1];
+    const token = url.searchParams.get('token')?.trim().toUpperCase();
+    if (roomId || token) {
+      return { roomId, token };
+    }
+  } catch {
+    // Not a full URL
+  }
+
+  if (/^[A-Za-z0-9]{4,32}$/.test(trimmed)) {
+    return { token: trimmed.toUpperCase() };
+  }
+  return null;
 }
 
 /**
@@ -12,26 +41,13 @@ interface QrTokenScannerModalProps {
  * (.../class/:roomId?token=ABCDEFGH) or a plain token string.
  */
 export function extractTokenFromQrPayload(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-
-  try {
-    const url = new URL(trimmed);
-    const param = url.searchParams.get('token');
-    if (param) return param.trim().toUpperCase();
-  } catch {
-    // Not a full URL; treat as raw token if short alphanumeric
-  }
-
-  if (/^[A-Za-z0-9]{4,32}$/.test(trimmed)) {
-    return trimmed.toUpperCase();
-  }
-  return null;
+  return extractCheckinTargetFromQr(raw)?.token ?? null;
 }
 
 export function QrTokenScannerModal({
   onDetected,
   onClose,
+  acceptRoomUrl = false,
 }: QrTokenScannerModalProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -79,9 +95,13 @@ export function QrTokenScannerModal({
               const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
               const decoded = jsQR(imageData.data, imageData.width, imageData.height);
               if (decoded?.data) {
-                const token = extractTokenFromQrPayload(decoded.data);
-                if (token) {
-                  onDetected(token);
+                const target = extractCheckinTargetFromQr(decoded.data);
+                if (acceptRoomUrl && target?.roomId) {
+                  onDetected(target.token ?? '', decoded.data);
+                  return;
+                }
+                if (target?.token) {
+                  onDetected(target.token, decoded.data);
                   return;
                 }
               }
